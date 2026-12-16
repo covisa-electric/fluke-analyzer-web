@@ -1,15 +1,124 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <title>Descarga Fluke</title>
-  <link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Descarga Fluke 435</title>
+  <link rel="stylesheet" href="src/ui/styles.css">
 </head>
 <body>
-  <h1>Descarga Fluke 435</h1>
-  <button id="connectButton">Conectar</button>
-  <p id="statusText">Sin conectar</p>
+  <div class="app">
+    <header class="topbar">
+      <div class="title-block">
+        <h1>Descarga Fluke 435</h1>
+        <p class="subtitle">Registro de sesión por cable USB-Serie FTDI</p>
+      </div>
 
-  <script src="app.js"></script>
+      <div class="toolbar">
+        <span id="deviceInfo" class="device-info"></span>
+        <select id="portSelect" class="select" aria-label="Puerto serie"
+          title="Chrome no expone el nombre COM; aquí aparecen los puertos ya autorizados.">
+          <option value="">Elegir puerto…</option>
+        </select>
+        <button id="downloadButton" class="btn btn-success" type="button" disabled>Descargar</button>
+      </div>
+    </header>
+
+    <div id="supportBanner" class="banner banner-error" hidden></div>
+
+    <main>
+      <section id="idlePanel" class="panel">
+        <h2>Preparar la descarga</h2>
+        <ol class="steps">
+          <li>Cierra <strong>Power Log Classic</strong> si está abierto: bloquea el puerto serie.</li>
+          <li>Enciende el analizador y abre en <strong>MEMORY</strong> la sesión guardada hasta ver su gráfica.</li>
+          <li>Conecta el cable USB-Serie FTDI y elige el puerto en la lista.</li>
+          <li>Pulsa <strong>Descargar</strong>: la conexión y la lectura empiezan ahí. Mantén esta pestaña abierta; puede tardar unos 20 minutos.</li>
+        </ol>
+      </section>
+
+      <section id="progressPanel" class="panel" hidden>
+        <h2 id="stageTitle">Descargando registro</h2>
+        <p id="stageDetail" class="stage-detail">Preparando el enlace…</p>
+
+        <div id="progressBar" class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+
+        <div class="progress-meta">
+          <span id="progressPercent" class="progress-percent">0 %</span>
+          <span id="progressBytes" class="progress-bytes">0 B</span>
+          <span id="progressEta" class="progress-eta">Tiempo restante: calculando…</span>
+        </div>
+
+        <div class="actions">
+          <button id="cancelButton" class="btn btn-danger" type="button">Cancelar</button>
+        </div>
+      </section>
+
+      <section id="donePanel" class="panel" hidden>
+        <div class="panel-head">
+          <h2>Descarga completada</h2>
+          <span class="badge badge-success">Listo</span>
+        </div>
+
+        <div id="incompleteBanner" class="banner banner-warning" hidden></div>
+
+        <dl class="summary-grid">
+          <div class="summary-item">
+            <dt>Intervalos</dt>
+            <dd id="summaryIntervals">—</dd>
+          </div>
+          <div class="summary-item">
+            <dt>Inicio</dt>
+            <dd id="summaryStart">—</dd>
+          </div>
+          <div class="summary-item">
+            <dt>Fin</dt>
+            <dd id="summaryEnd">—</dd>
+          </div>
+        </dl>
+
+        <p id="summaryExtra" class="hint"></p>
+
+        <div class="actions">
+          <button id="saveCsvButton" class="btn btn-primary" type="button">Guardar CSV</button>
+          <button id="saveTxtButton" class="btn btn-secondary" type="button">Guardar TXT</button>
+        </div>
+        <p id="saveStatus" class="hint" aria-live="polite"></p>
+      </section>
+
+      <section id="errorPanel" class="panel panel-error" hidden>
+        <h2 id="errorTitle">No se pudo completar</h2>
+        <p id="errorMessage" class="error-message"></p>
+        <div class="actions">
+          <button id="retryButton" class="btn btn-primary" type="button">Reintentar</button>
+        </div>
+      </section>
+
+      <section id="screenPanel" class="panel">
+        <h2>Capturas de pantalla</h2>
+        <p class="hint">Extrae las pantallas guardadas o solicita la pantalla actual del analizador.</p>
+        <div class="actions screen-actions">
+          <button id="listScreensButton" class="btn btn-secondary" type="button" disabled>Listar capturas</button>
+          <select id="screenSelect" class="select" aria-label="Captura guardada" disabled>
+            <option value="">Primero lista las capturas…</option>
+          </select>
+          <button id="downloadScreenButton" class="btn btn-primary" type="button" disabled>Descargar imagen</button>
+          <button id="downloadCurrentButton" class="btn btn-secondary" type="button" disabled>Pantalla actual</button>
+          <button id="downloadAllScreensButton" class="btn btn-success" type="button" disabled>Extraer todas</button>
+        </div>
+        <p id="screenStatus" class="hint" aria-live="polite"></p>
+        <div id="screenResults" class="screen-results"></div>
+      </section>
+
+      <details class="log-panel">
+        <summary>Registro técnico</summary>
+        <pre id="logOutput"></pre>
+      </details>
+    </main>
+  </div>
+
+  <script type="module" src="src/app.js"></script>
 </body>
 </html>
