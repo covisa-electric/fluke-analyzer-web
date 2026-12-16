@@ -1,0 +1,163 @@
+// Transporte Web Serial. Entrega bytes al FlukeLink sin suponer que cada
+// chunk del navegador coincida con una respuesta del instrumento.
+
+import { createError } from "../core/bytes.js";
+
+function isWebSerialSupported() {
+  return typeof navigator !== "undefined" && "serial" in navigator;
+}
+
+function requestSerialPort() {
+  // Debe llamarse directamente desde un manejador de clic.
+  return navigator.serial.requestPort();
+}
+
+class SerialTransport {
+  constructor(port) {
+    this.port = port;
+    this.reader = null;
+    this.writer = null;
+    this.queue = [];
+    this.queueLength = 0;
+    this.waiters = new Set();
+    this.error = null;
+    this.closed = false;
+  }
+
+  async open() {
+    await this.port.open({
+      baudRate: 57600,
+      dataBits: 8,
+      stopBits: 1,
+      parity: "none",
+      flowControl: "none",
+    });
+    if (!this.port.readable || !this.port.writable) {
+      throw new Error("El puerto se abrió pero no expone lectura/escritura.");
+    }
+    this.reader = this.port.readable.getReader();
+    this.writer = this.port.writable.getWriter();
+    this.readLoop();
+  }
+
+  async readLoop() {
+    try {
+      for (;;) {
+        const { value, done } = await this.reader.read();
+        if (done) break;
+        if (value && value.length) this.push(value);
+      }
+    } catch (error) {
+      // Al cerrar nosotros mismos, reader.cancel() produce AbortError.
+      if (error?.name !== "AbortError") this.error = error;
+    } finally {
+      this.closed = true;
+      this.notify();
+    }
+  }
+
+  push(chunk) {
+    // Copia el chunk: el navegador puede reutilizar su buffer interno.
+    const copy = chunk.slice();
+    this.queue.push(copy);
+    this.queueLength += copy.length;
+    this.notify();
+  }
+
+  notify() {
+    for (const wake of [...this.waiters]) wake();
+  }
+
+  waitForData(timeoutMs, signal) {
+    if (this.queueLength > 0) return Promise.resolve();
+    if (this.error) return Promise.reject(this.error);
+    if (this.closed) return Promise.resolve();
+    if (timeoutMs <= 0) return Promise.resolve();
+
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(createError("CancelledError", "Descarga cancelada"));
+        return;
+      }
+      let settled = false;
+      let timer = null;
+      const cleanup = () => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        this.waiters.delete(onData);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const finish = () => {
+        cleanup();
+        resolve();
+      };
+      const onData = () => finish();
+      const onAbort = () => {
+        cleanup();
+        reject(createError("CancelledError", "Descarga cancelada"));
+      };
+      timer = setTimeout(finish, timeoutMs);
+      this.waiters.add(onData);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+
+  async readUpTo(max, timeoutMs, signal) {
+    await this.waitForData(timeoutMs, signal);
+    if (this.error) throw this.error;
+    if (this.queueLength === 0) return new Uint8Array(0);
+    return this.take(max);
+  }
+
+  take(max) {
+    const count = Math.min(max, this.queueLength);
+    const out = new Uint8Array(count);
+    let off = 0;
+    while (off < count) {
+      const head = this.queue[0];
+      const n = Math.min(count - off, head.length);
+      out.set(head.subarray(0, n), off);
+      off += n;
+      if (n === head.length) this.queue.shift();
+      else this.queue[0] = head.subarray(n);
+    }
+    this.queueLength -= count;
+    return out;
+  }
+
+  async resetInputBuffer() {
+    this.queue = [];
+    this.queueLength = 0;
+  }
+
+  async write(bytes) {
+    await this.writer.write(bytes);
+    await this.writer.ready;
+  }
+
+  async setSignals({ dataTerminalReady, requestToSend }) {
+    await this.port.setSignals({ dataTerminalReady, requestToSend });
+  }
+
+  async close() {
+    const attempt = async (action) => {
+      try {
+        await action?.();
+      } catch {
+        // El recurso pudo cerrarse antes.
+      }
+    };
+    await attempt(() => this.reader?.cancel());
+    await attempt(() => this.writer?.close());
+    try {
+      this.reader?.releaseLock();
+      this.writer?.releaseLock();
+    } catch {
+      // Sin lector o escritor activo.
+    }
+    await attempt(() => this.port.close());
+  }
+}
+
+export { isWebSerialSupported, requestSerialPort, SerialTransport };
