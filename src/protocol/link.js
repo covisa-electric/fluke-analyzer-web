@@ -60,11 +60,15 @@ class FlukeLink {
     } catch {
       // El cierre no debe fallar por los signals.
     }
+    let released = false;
     try {
-      await this.transport.close();
+      // Suelta reader, writer y puerto: el analizador puede volver a usarse.
+      released = (await this.transport.close()) !== false;
     } catch {
-      // El cierre no debe enmascarar el error original.
+      released = false;
     }
+    this.log(released ? "Puerto serie liberado" : "  !! no se pudo liberar el puerto serie");
+    return released;
   }
 
   async setSignals(dataTerminalReady, requestToSend) {

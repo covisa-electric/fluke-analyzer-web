@@ -144,19 +144,25 @@ class SerialTransport {
     const attempt = async (action) => {
       try {
         await action?.();
+        return true;
       } catch {
         // El recurso pudo cerrarse antes.
+        return false;
       }
     };
     await attempt(() => this.reader?.cancel());
     await attempt(() => this.writer?.close());
-    try {
-      this.reader?.releaseLock();
-      this.writer?.releaseLock();
-    } catch {
-      // Sin lector o escritor activo.
-    }
-    await attempt(() => this.port.close());
+    // Cada lock se suelta por separado: si uno falla, el otro no debe quedar
+    // retenido o port.close() se rechaza y el puerto sigue ocupado.
+    await attempt(() => this.reader?.releaseLock());
+    await attempt(() => this.writer?.releaseLock());
+    this.reader = null;
+    this.writer = null;
+    this.closed = true;
+    this.notify();
+    if (await attempt(() => this.port.close())) return true;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return attempt(() => this.port.close());
   }
 }
 

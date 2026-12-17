@@ -68,7 +68,7 @@ async function download() {
       // Sin IM de cierre: se aborta la transferencia y se libera el puerto.
       freed = await abortTransfer(link).catch(() => false);
     } else {
-      await link.close();
+      freed = await link.close();
     }
     dropLink(true);
     renderDone(result, freed);

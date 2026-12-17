@@ -93,12 +93,13 @@ async function abortTransfer(link) {
   }
 
   // Solo tras el ESC + CR se bajan señales y se cierran reader/writer/puerto.
+  let closed = false;
   try {
-    await link.close();
+    closed = (await link.close()) !== false;
   } catch {
     // El cierre no debe ocultar el resultado.
   }
-  return reply[0] === ACK;
+  return reply[0] === ACK && closed;
 }
 
 export { readBlock, abortTransfer };
