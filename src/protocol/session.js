@@ -39,13 +39,32 @@ async function identifyInstrument(link) {
   return ident;
 }
 
-async function readSamples(link, expected, { onProgress = null } = {}) {
+async function readSamples(link, expected, {
+  onProgress = null,
+  onCheckpoint = null,
+  checkpointBytes = 2 * 1024 * 1024,
+  checkpointMs = 15000,
+} = {}) {
   const payloads = [];
   let received = 0;
   let blocks = 0;
   let errors = 0;
   let busy = 0;
   const started = Date.now();
+  let lastCheckpointBytes = 0;
+  let lastCheckpointReceived = -1;
+  let lastCheckpointTime = started;
+
+  const snapshot = (complete) => {
+    const all = concatBytes(payloads);
+    const trimmed = all.length > expected ? all.slice(0, expected) : all;
+    return {
+      samples: trimmed,
+      received: trimmed.length,
+      blocks,
+      complete: complete || trimmed.length >= expected,
+    };
+  };
 
   while (received < expected) {
     link.checkAbort();
@@ -90,10 +109,31 @@ async function readSamples(link, expected, { onProgress = null } = {}) {
     if (onProgress) {
       onProgress({ received, expected, blocks, elapsedMs: Date.now() - started });
     }
+    if (onCheckpoint && (
+      received >= expected ||
+      received - lastCheckpointBytes >= checkpointBytes ||
+      Date.now() - lastCheckpointTime >= checkpointMs
+    )) {
+      lastCheckpointBytes = received;
+      lastCheckpointReceived = received;
+      lastCheckpointTime = Date.now();
+      await onCheckpoint(snapshot(received >= expected));
+    }
   }
 
   const all = concatBytes(payloads);
-  return all.slice(0, expected);
+  const result = all.length > expected ? all.slice(0, expected) : all;
+  if (onCheckpoint && result.length < expected && received > 0 &&
+      lastCheckpointReceived !== received) {
+    lastCheckpointReceived = received;
+    await onCheckpoint({
+      samples: result,
+      received: result.length,
+      blocks,
+      complete: false,
+    });
+  }
+  return result;
 }
 
 export { identifyInstrument, readSamples };

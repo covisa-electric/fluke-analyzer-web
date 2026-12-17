@@ -6,6 +6,7 @@ import { abortTransfer } from "../protocol/transfer.js";
 import { identifyInstrument } from "../protocol/session.js";
 import { downloadSession } from "../protocol/download.js";
 import { writeCsv, writeTxt } from "../data/export.js";
+import { loadCheckpoint, resultFromCheckpoint } from "../data/checkpoint.js";
 import { el, state } from "./state.js";
 import {
   appendLog,
@@ -52,6 +53,7 @@ async function download() {
   setUi("downloading");
   await requestWakeLock();
 
+  let activeSessionKey = null;
   try {
     await link.open();
     state.opened = true;
@@ -59,12 +61,14 @@ async function download() {
     updateDeviceInfo();
 
     const result = await downloadSession(link, {
+      ident: state.ident,
       onStage: handleStage,
       onProgress: handleProgress,
+      onSession: (key) => { activeSessionKey = key; },
     });
     state.result = result;
     let freed = true;
-    if (result.incomplete) {
+    if (result.needsAbort ?? result.incomplete) {
       // Sin IM de cierre: se aborta la transferencia y se libera el puerto.
       freed = await abortTransfer(link).catch(() => false);
     } else {
@@ -74,13 +78,33 @@ async function download() {
     renderDone(result, freed);
     setUi("done");
   } catch (error) {
+    const cancelled = error?.name === "CancelledError" || error?.name === "AbortError";
+    let recovered = null;
+    if (!cancelled) {
+      try {
+        const record = await loadCheckpoint();
+        if (record?.complete && record.key === activeSessionKey) {
+          recovered = resultFromCheckpoint(record);
+        }
+      } catch {
+        recovered = null;
+      }
+    }
     // Si el puerto ni llegó a abrirse, no hay transferencia que abortar.
     const freed = state.opened ? await abortTransfer(link).catch(() => false) : true;
-    dropLink();
-    if (error?.name === "CancelledError" || error?.name === "AbortError") {
-      showCancelled(freed);
+    if (recovered) {
+      state.result = recovered;
+      appendLog(`Descarga completa recuperada de la caché (${recovered.samples.length} B).`);
+      dropLink(true);
+      renderDone(recovered, freed);
+      setUi("done");
     } else {
-      showError(error, freed);
+      dropLink();
+      if (cancelled) {
+        showCancelled(freed);
+      } else {
+        showError(error, freed);
+      }
     }
   } finally {
     await releaseWakeLock();

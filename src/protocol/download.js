@@ -6,8 +6,45 @@ import { readBlock } from "./transfer.js";
 import { readSamples } from "./session.js";
 import { CHANNEL_BYTES } from "../data/channels.js";
 import { parseMetadata, prepareTable } from "../data/format.js";
+import {
+  sessionKey,
+  resultFromCheckpoint,
+  defaultCheckpointStore,
+} from "../data/checkpoint.js";
 
-async function downloadSession(link, { onStage = null, onProgress = null } = {}) {
+async function loadCached(cache, link) {
+  try {
+    return await cache.load();
+  } catch (error) {
+    link.log(`  !! no se pudo leer la caché: ${error?.message || error}`);
+    return null;
+  }
+}
+
+async function saveCached(cache, record, link) {
+  try {
+    return (await cache.save(record)) !== false;
+  } catch (error) {
+    link.log(`  !! no se pudo guardar el punto de control: ${error?.message || error}`);
+    return false;
+  }
+}
+
+async function clearCached(cache, link) {
+  try {
+    await cache.clear();
+  } catch (error) {
+    link.log(`  !! no se pudo limpiar la caché: ${error?.message || error}`);
+  }
+}
+
+async function downloadSession(link, {
+  onStage = null,
+  onProgress = null,
+  onSession = null,
+  ident = "",
+  cache = defaultCheckpointStore,
+} = {}) {
   onStage?.("setup");
   // Reproducir la secuencia y el ritmo TX observados en Power Log.
   const setup1 = await link.command("GS", { endOnCr: 4 });
@@ -55,6 +92,38 @@ async function downloadSession(link, { onStage = null, onProgress = null } = {})
       "tamaño de varios MB. Vuelve a lanzar la descarga.");
   }
 
+  // La identidad de la sesión se puede comprobar antes de pedir el primer
+  // bloque: si ya está completa en caché no hace falta iniciar la transferencia.
+  const key = sessionKey({ ident, setup: setup3, qsTotal: total });
+  onSession?.(key);
+  let cached = await loadCached(cache, link);
+  if (cached && cached.key !== key) {
+    await clearCached(cache, link);
+    cached = null;
+  }
+  if (cached?.complete) {
+    const cachedResult = resultFromCheckpoint(cached);
+    if (cachedResult) {
+      link.log(`Descarga completa en caché: ${cachedResult.samples.length} B; no se piden bloques.`);
+      onStage?.("samples");
+      onProgress?.({
+        received: cachedResult.expected,
+        expected: cachedResult.expected,
+        blocks: cached.blocks || 0,
+        elapsedMs: 0,
+      });
+      onStage?.("done");
+      return cachedResult;
+    }
+    link.log("  la caché completa está dañada; se descarta y se vuelve a descargar.");
+    await clearCached(cache, link);
+    cached = null;
+  }
+  if (cached) {
+    link.log(`Punto de control parcial en caché (${cached.samples.length} B): ` +
+      "el Fluke no permite reanudar a mitad de transferencia; se relee desde el primer bloque.");
+  }
+
   onStage?.("header");
   // La primera sección es la cabecera de la sesión, fuera del total de QS 0.
   let header = null;
@@ -91,15 +160,57 @@ async function downloadSession(link, { onStage = null, onProgress = null } = {})
     throw createError("InstrumentError", "La cabecera llegó dañada; vuelve a ejecutar.");
   }
 
+  const cacheBase = {
+    key,
+    ident,
+    qsTotal: total,
+    setup: setup3,
+    header: header.payload,
+    expected,
+  };
+  // Si la caché parcial anterior es de esta misma sesión y llegó más lejos,
+  // no la pisamos con un intento nuevo que falle antes.
+  let bestReceived = cached && cached.expected === expected ? cached.samples.length : 0;
+
   onStage?.("samples");
-  const samples = await readSamples(link, expected, { onProgress });
+  const samples = await readSamples(link, expected, {
+    onProgress,
+    onCheckpoint: async (snapshot) => {
+      if (!snapshot.complete && snapshot.received < bestReceived) return;
+      bestReceived = Math.max(bestReceived, snapshot.received);
+      await saveCached(cache, {
+        ...cacheBase,
+        samples: snapshot.samples,
+        received: snapshot.received,
+        blocks: snapshot.blocks,
+        complete: snapshot.complete,
+        updatedAt: Date.now(),
+      }, link);
+    },
+  });
+
+  const complete = samples.length >= expected;
+  let needsAbort = !complete;
 
   // Si se agotaron los reintentos, no se envía IM sobre una transferencia
   // abierta: la interfaz aborta con ESC antes de cerrar.
-  if (samples.length >= expected) {
+  if (complete) {
     onStage?.("close");
     link.log("Cierre: IM");
-    await link.command("IM");
+    try {
+      const reply = await link.command("IM");
+      if (reply.length) {
+        link.log(`Cierre confirmado: ${JSON.stringify(reply)}`);
+      } else {
+        link.log("  !! el instrumento no confirmó el cierre IM; se cerrará con ESC.");
+        needsAbort = true;
+      }
+    } catch (error) {
+      if (error?.name === "CancelledError" || error?.name === "AbortError") throw error;
+      link.log(`  !! cierre IM no confirmado (${error?.message || error}); ` +
+        "los datos completos ya están guardados y se conservan.");
+      needsAbort = true;
+    }
   }
 
   const table = prepareTable(meta, samples);
@@ -112,7 +223,9 @@ async function downloadSession(link, { onStage = null, onProgress = null } = {})
     samples,
     expected,
     table,
-    incomplete: samples.length < expected,
+    incomplete: !complete,
+    needsAbort,
+    fromCache: false,
   };
 }
 
