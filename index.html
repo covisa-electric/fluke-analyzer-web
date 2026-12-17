@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Descarga Fluke 435</title>
+  <title>PQ Analyzer</title>
   <link rel="icon" href="src/ui/icons/favicon.ico" sizes="any">
   <link rel="icon" type="image/svg+xml" href="src/ui/icons/favicon.svg">
   <link rel="icon" type="image/png" sizes="96x96" href="src/ui/icons/favicon-96x96.png">
@@ -43,7 +43,7 @@
           <li>Cierra <strong>Power Log Classic</strong> si está abierto: bloquea el puerto serie.</li>
           <li>Enciende el analizador y abre en <strong>MEMORY</strong> la sesión guardada hasta ver su gráfica.</li>
           <li>Conecta el cable USB-Serie FTDI y elige el puerto en la lista.</li>
-          <li>Pulsa <strong>Descargar</strong>: la conexión y la lectura empiezan ahí. Mantén esta pestaña abierta; puede tardar unos 20 minutos.</li>
+          <li>Pulsa <strong>Descargar</strong>: la conexión y la lectura empiezan ahí.</li>
         </ol>
       </section>
 
@@ -73,23 +73,6 @@
         </div>
 
         <div id="incompleteBanner" class="banner banner-warning" hidden></div>
-
-        <dl class="summary-grid">
-          <div class="summary-item">
-            <dt>Intervalos</dt>
-            <dd id="summaryIntervals">—</dd>
-          </div>
-          <div class="summary-item">
-            <dt>Inicio</dt>
-            <dd id="summaryStart">—</dd>
-          </div>
-          <div class="summary-item">
-            <dt>Fin</dt>
-            <dd id="summaryEnd">—</dd>
-          </div>
-        </dl>
-
-        <p id="summaryExtra" class="hint"></p>
 
         <div class="actions">
           <button id="saveCsvButton" class="btn btn-primary" type="button">Guardar CSV</button>

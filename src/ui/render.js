@@ -1,7 +1,6 @@
-// Paneles, botones, progreso, resumen y errores de la interfaz.
+// Paneles, botones, progreso y errores de la interfaz.
 
 import { el, state, webSerialReady } from "./state.js";
-import { formatDateTimeWithMs } from "../data/format.js";
 import {
   NO_REPLY_MESSAGE,
   errorMessage,
@@ -82,7 +81,7 @@ function handleStage(stage) {
     header: "Leyendo la cabecera de la sesión…",
     samples: "Descargando bloques de muestras…",
     close: "Cerrando la sesión…",
-    done: "Preparando el resumen…",
+    done: "Finalizando la descarga…",
   };
   el.stageDetail.textContent = labels[stage] || "Trabajando…";
 }
@@ -106,19 +105,7 @@ function handleProgress({ received, expected, blocks, elapsedMs }) {
 }
 
 function renderDone(result, freed) {
-  const { table, samples } = result;
-  // iterar_filas suma un intervalo antes de la primera fila.
-  const first = table.t0 + table.intervalMs;
-  const last = table.t0 + table.intervals * table.intervalMs;
-  const interval = table.intervalMs % 60000 === 0
-    ? `${table.intervalMs / 60000} min`
-    : `${table.intervalMs / 1000} s`;
-
-  el.summaryIntervals.textContent = formatNumber(table.intervals);
-  el.summaryStart.textContent = formatDateTimeWithMs(first);
-  el.summaryEnd.textContent = formatDateTimeWithMs(last);
-  el.summaryExtra.textContent = `${formatNumber(table.channels.length)} canales · ` +
-    `intervalo de ${interval} · ${formatBytes(samples.length)} de muestras`;
+  const { samples } = result;
 
   el.incompleteBanner.hidden = !result.incomplete;
   el.incompleteBanner.textContent = result.incomplete
