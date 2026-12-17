@@ -1,6 +1,6 @@
-// Estado compartido, referencias del DOM y detección de Web Serial.
+// Estado compartido, referencias del DOM y disponibilidad del transporte.
 
-import { isWebSerialSupported } from "../protocol/serial.js";
+import { transportMode, transportReady } from "../protocol/ports.js";
 
 const el = Object.fromEntries(
   [...document.querySelectorAll("[id]")].map((node) => [node.id, node]),
@@ -25,6 +25,4 @@ const state = {
   screenUrls: [],
 };
 
-const webSerialReady = isWebSerialSupported();
-
-export { el, state, webSerialReady };
+export { el, state, transportMode, transportReady };

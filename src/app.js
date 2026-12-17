@@ -1,6 +1,6 @@
 // Arranque de la aplicación y conexión de los eventos de la interfaz.
 
-import { el, state, webSerialReady } from "./ui/state.js";
+import { el, state, transportMode, transportReady } from "./ui/state.js";
 import { setUi, refreshButtons } from "./ui/render.js";
 import { loadPorts, findPort, handlePortChange } from "./ui/ports.js";
 import {
@@ -14,6 +14,8 @@ import { download, cancelDownload, saveFile } from "./ui/download.js";
 import { requestWakeLock } from "./ui/wakelock.js";
 
 el.portSelect.addEventListener("change", handlePortChange);
+
+el.searchPortButton.addEventListener("click", findPort);
 
 el.downloadButton.addEventListener("click", download);
 
@@ -52,7 +54,7 @@ window.addEventListener("pagehide", () => {
   void closeScreenLink();
   if (state.ui === "downloading" && state.transport) {
     try {
-      state.transport.write(Uint8Array.of(0x1b));
+      void state.transport.write(Uint8Array.of(0x1b)).catch(() => {});
     } catch {
       // El navegador puede haber cerrado ya el puerto.
     }
@@ -66,13 +68,22 @@ document.addEventListener("visibilitychange", async () => {
 });
 
 async function init() {
-  if (!webSerialReady) {
+  el.searchPortButton.hidden = transportMode !== "usb";
+  if (!transportReady) {
+    const userAgent = navigator.userAgent || "";
+    const isIos = /iPad|iPhone|iPod/.test(userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     el.supportBanner.hidden = false;
-    el.supportBanner.textContent =
-      "Este navegador no soporta Web Serial. Usa Chrome o Edge actualizado. " +
-      (window.location.protocol === "file:"
-        ? "Si abriste el archivo con doble clic, pruébalo desde GitHub Pages o http://localhost."
-        : "");
+    const hint = window.location.protocol === "file:"
+      ? "Si abriste el archivo con doble clic, pruébalo desde GitHub Pages o http://localhost."
+      : window.isSecureContext === false
+        ? "Abre la página por HTTPS o localhost: WebUSB no está disponible en conexiones HTTP."
+        : "";
+    el.supportBanner.textContent = isIos
+      ? "En iPhone y iPad los navegadores no permiten acceder al puerto USB serie. " +
+        "Usa Chrome en Android con un adaptador OTG o Chrome o Edge en una computadora."
+      : "Este navegador no soporta WebUSB ni Web Serial. En Android usa Chrome actualizado; " +
+        `en computadora, Chrome o Edge. ${hint}`;
   }
   await loadPorts();
   setUi("idle");

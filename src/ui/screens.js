@@ -1,6 +1,6 @@
 // Capturas de pantalla: listado, extracción y guardado en PNG.
 
-import { SerialTransport } from "../protocol/serial.js";
+import { createTransport } from "../protocol/ports.js";
 import { FlukeLink } from "../protocol/link.js";
 import { abortTransfer } from "../protocol/transfer.js";
 import { listScreenCaptures, downloadScreen } from "../protocol/screens.js";
@@ -67,7 +67,7 @@ async function withScreenLink(work) {
   let link = state.screenLink;
   try {
     if (!link) {
-      link = new FlukeLink(new SerialTransport(state.port), { onLog: appendLog });
+      link = new FlukeLink(createTransport(state.port), { onLog: appendLog });
       await link.open();
       state.screenLink = link;
     }

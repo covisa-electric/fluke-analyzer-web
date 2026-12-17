@@ -1,6 +1,6 @@
 // Paneles, botones, progreso y errores de la interfaz.
 
-import { el, state, webSerialReady } from "./state.js";
+import { el, state, transportReady } from "./state.js";
 import {
   NO_REPLY_MESSAGE,
   PORT_RELEASE_MESSAGE,
@@ -31,7 +31,8 @@ function refreshButtons() {
   const idle = state.ui !== "downloading";
   const screenReady = idle && !!state.port && !state.screenBusy;
   const disabled = {
-    portSelect: !idle || !webSerialReady,
+    portSelect: !idle || !transportReady,
+    searchPortButton: !idle || state.screenBusy || !transportReady,
     downloadButton: !idle || !state.port || state.screenBusy,
     cancelButton: idle,
     retryButton: !idle || state.screenBusy,

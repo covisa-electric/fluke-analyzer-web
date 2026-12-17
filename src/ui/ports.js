@@ -1,7 +1,8 @@
-// Descubrimiento y selección de puertos serie autorizados.
+// Descubrimiento y selección de puertos serie autorizados (Web Serial o
+// WebUSB FTDI según el dispositivo).
 
-import { requestSerialPort } from "../protocol/serial.js";
-import { el, state, webSerialReady } from "./state.js";
+import { listPorts, requestPort } from "../protocol/ports.js";
+import { el, state, transportMode } from "./state.js";
 import { refreshButtons, updateDeviceInfo, appendLog, showError } from "./render.js";
 import { closeScreenLink, clearScreenResults } from "./screens.js";
 
@@ -15,36 +16,59 @@ const USB_VENDORS = {
   0x2341: "Arduino",
 };
 
+const USB_MODE = transportMode === "usb";
+
+function hex4(value) {
+  return (Number(value) || 0).toString(16).padStart(4, "0").toUpperCase();
+}
+
 function portLabel(port, index) {
-  const { usbVendorId, usbProductId } = port.getInfo?.() ?? {};
+  if (port.kind === "usb") {
+    const { vendorId, productId, productName } = port.handle;
+    const name = (productName || "USB-Serie").trim();
+    return `${name} · FTDI ${hex4(vendorId)}:${hex4(productId)}`;
+  }
+  const { usbVendorId, usbProductId } = port.handle.getInfo?.() ?? {};
   if (!Number.isInteger(usbVendorId) || !Number.isInteger(usbProductId)) {
     return `COM ${index + 1}`;
   }
-  const hex = (value) => value.toString(16).padStart(4, "0").toUpperCase();
   const vendor = USB_VENDORS[usbVendorId];
-  return `COM ${index + 1} · ${vendor ? `${vendor} ` : ""}${hex(usbVendorId)}:${hex(usbProductId)}`;
+  return `COM ${index + 1} · ${vendor ? `${vendor} ` : ""}${hex4(usbVendorId)}:${hex4(usbProductId)}`;
+}
+
+function samePort(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (a.handle === b.handle) return true;
+  if (a.kind !== "usb") return false;
+  return Boolean(a.handle.serialNumber) &&
+    a.handle.serialNumber === b.handle.serialNumber &&
+    a.handle.vendorId === b.handle.vendorId &&
+    a.handle.productId === b.handle.productId;
 }
 
 function rebuildPortSelect() {
   const previous = state.port;
-  el.portSelect.replaceChildren(new Option("Elegir puerto…", "", true, true));
+  const placeholder = USB_MODE ? "Elegir dispositivo USB…" : "Elegir puerto…";
+  el.portSelect.replaceChildren(new Option(placeholder, "", true, true));
   state.ports.forEach((port, index) => {
     el.portSelect.add(new Option(portLabel(port, index), String(index)));
   });
-  el.portSelect.add(new Option("Buscar otro puerto…", "search"));
+  if (!USB_MODE) el.portSelect.add(new Option("Buscar otro puerto…", "search"));
 
-  const index = previous ? state.ports.indexOf(previous) : -1;
+  const index = previous ? state.ports.findIndex((port) => samePort(port, previous)) : -1;
   el.portSelect.value = index >= 0 ? String(index) : "";
   refreshButtons();
 }
 
 async function loadPorts() {
-  if (!webSerialReady) {
+  if (!transportMode) {
+    state.ports = [];
     rebuildPortSelect();
     return;
   }
   try {
-    state.ports = await navigator.serial.getPorts();
+    state.ports = await listPorts();
   } catch (error) {
     appendLog(`No se pudo listar los puertos: ${error?.message || error}`);
   }
@@ -52,11 +76,16 @@ async function loadPorts() {
 }
 
 async function findPort() {
+  if (!transportMode) return;
   try {
-    const port = await requestSerialPort(); // debe venir del gesto del usuario
-    if (!port) return;
-    if (!state.ports.includes(port)) state.ports.push(port);
-    await selectPort(port);
+    const entry = await requestPort(); // debe venir del gesto del usuario
+    if (!entry) return;
+    let selected = state.ports.find((port) => samePort(port, entry));
+    if (!selected) {
+      state.ports.push(entry);
+      selected = entry;
+    }
+    await selectPort(selected);
   } catch (error) {
     // Cerrar el diálogo de puertos no es un error.
     if (error?.name !== "NotFoundError") showError(error);

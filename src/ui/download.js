@@ -1,6 +1,6 @@
 // Descarga de sesiones y guardado de los archivos CSV/TXT.
 
-import { SerialTransport } from "../protocol/serial.js";
+import { createTransport } from "../protocol/ports.js";
 import { FlukeLink } from "../protocol/link.js";
 import { abortTransfer } from "../protocol/transfer.js";
 import { identifyInstrument } from "../protocol/session.js";
@@ -41,7 +41,7 @@ async function download() {
   state.ident = "";
   updateDeviceInfo();
 
-  const transport = new SerialTransport(state.port);
+  const transport = createTransport(state.port);
   const link = new FlukeLink(transport, { onLog: appendLog });
   state.transport = transport;
   state.opened = false;

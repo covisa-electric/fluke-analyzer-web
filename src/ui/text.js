@@ -19,6 +19,7 @@ const PORT_RELEASE_MESSAGE =
 function errorMessage(error) {
   const name = error?.name || "";
   const raw = error?.message || String(error);
+  if (/lost|disconnect|desconect/i.test(raw)) return LOST_MESSAGE;
   if (name === "NetworkError" || name === "InvalidStateError" ||
       /failed to open|already open|access denied|busy|ocupad/i.test(raw)) {
     return BUSY_MESSAGE;
@@ -27,7 +28,6 @@ function errorMessage(error) {
       /timeout|no respond|tiempo|ocupado/i.test(raw)) {
     return TIMEOUT_MESSAGE;
   }
-  if (/lost|disconnect|desconect/i.test(raw)) return LOST_MESSAGE;
   return GENERIC_MESSAGE;
 }
 

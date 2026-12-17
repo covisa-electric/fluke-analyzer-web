@@ -424,3 +424,63 @@ summary:focus-visible {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+@media (max-width: 640px) {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  .app {
+    width: calc(100% - 20px);
+    padding: 12px 0 24px;
+  }
+
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 14px 16px;
+    margin-bottom: 14px;
+  }
+
+  .toolbar {
+    justify-content: flex-start;
+  }
+
+  .toolbar .select {
+    flex: 1 1 100%;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .device-info {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .btn,
+  .select {
+    min-height: 44px;
+  }
+
+  .toolbar .btn,
+  .actions .btn,
+  .actions .select {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .screen-actions .select {
+    flex-basis: 100%;
+  }
+
+  .panel {
+    padding: 16px;
+    margin-bottom: 14px;
+  }
+
+  .screen-results {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+}
