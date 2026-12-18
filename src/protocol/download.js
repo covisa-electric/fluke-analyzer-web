@@ -112,8 +112,25 @@ async function downloadSession(link, {
         blocks: cached.blocks || 0,
         elapsedMs: 0,
       });
+      onStage?.("close");
+      link.log("Cierre: IM");
+      let needsAbort = false;
+      try {
+        const reply = await link.command("IM");
+        if (reply.length) {
+          link.log(`Cierre confirmado: ${JSON.stringify(reply)}`);
+        } else {
+          link.log("  !! el instrumento no confirmó el cierre IM; se cerrará con ESC.");
+          needsAbort = true;
+        }
+      } catch (error) {
+        if (error?.name === "CancelledError" || error?.name === "AbortError") throw error;
+        link.log(`  !! cierre IM no confirmado (${error?.message || error}); ` +
+          "la descarga en caché se conserva.");
+        needsAbort = true;
+      }
       onStage?.("done");
-      return cachedResult;
+      return { ...cachedResult, needsAbort };
     }
     link.log("  la caché completa está dañada; se descarta y se vuelve a descargar.");
     await clearCached(cache, link);

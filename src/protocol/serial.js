@@ -17,6 +17,7 @@ class SerialTransport {
     this.port = port;
     this.reader = null;
     this.writer = null;
+    this.readLoopPromise = null;
     this.queue = [];
     this.queueLength = 0;
     this.waiters = new Set();
@@ -37,7 +38,7 @@ class SerialTransport {
     }
     this.reader = this.port.readable.getReader();
     this.writer = this.port.writable.getWriter();
-    this.readLoop();
+    this.readLoopPromise = this.readLoop();
   }
 
   async readLoop() {
@@ -150,7 +151,23 @@ class SerialTransport {
         return false;
       }
     };
+    const waitForReadLoop = () => {
+      const pending = this.readLoopPromise;
+      if (!pending) return Promise.resolve();
+      return new Promise((resolve) => {
+        let timer = null;
+        const done = () => {
+          if (timer) clearTimeout(timer);
+          resolve();
+        };
+        timer = setTimeout(done, 250);
+        Promise.resolve(pending).then(done, done);
+      });
+    };
     await attempt(() => this.reader?.cancel());
+    // Esperar a que termine el bucle de lectura evita soltar locks con una
+    // lectura aún pendiente y que port.close() se rechace.
+    await waitForReadLoop();
     await attempt(() => this.writer?.close());
     // Cada lock se suelta por separado: si uno falla, el otro no debe quedar
     // retenido o port.close() se rechaza y el puerto sigue ocupado.
@@ -160,9 +177,11 @@ class SerialTransport {
     this.writer = null;
     this.closed = true;
     this.notify();
-    if (await attempt(() => this.port.close())) return true;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    return attempt(() => this.port.close());
+    for (let i = 0; i < 3; i += 1) {
+      if (await attempt(() => this.port.close())) return true;
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    }
+    return false;
   }
 }
 

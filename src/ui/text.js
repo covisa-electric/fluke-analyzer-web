@@ -12,6 +12,9 @@ const GENERIC_MESSAGE = "No se pudo completar la descarga. Vuelve a intentarlo."
 const NO_REPLY_MESSAGE =
   "El analizador no respondió al cancelar. Pulsa una tecla en el equipo o apágalo " +
   "y enciéndelo antes de volver a descargar.";
+const PORT_RELEASE_MESSAGE =
+  "No se pudo liberar el puerto serie. Cierra esta pestaña o desconecta y vuelve " +
+  "a conectar el cable USB antes de usar otra aplicación.";
 
 function errorMessage(error) {
   const name = error?.name || "";
@@ -54,4 +57,11 @@ function formatDuration(ms) {
   return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
 }
 
-export { NO_REPLY_MESSAGE, errorMessage, formatNumber, formatBytes, formatDuration };
+export {
+  NO_REPLY_MESSAGE,
+  PORT_RELEASE_MESSAGE,
+  errorMessage,
+  formatNumber,
+  formatBytes,
+  formatDuration,
+};

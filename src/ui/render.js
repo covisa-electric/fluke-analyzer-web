@@ -3,6 +3,7 @@
 import { el, state, webSerialReady } from "./state.js";
 import {
   NO_REPLY_MESSAGE,
+  PORT_RELEASE_MESSAGE,
   errorMessage,
   formatNumber,
   formatBytes,
@@ -106,13 +107,17 @@ function handleProgress({ received, expected, blocks, elapsedMs }) {
 
 function renderDone(result, freed) {
   const { samples } = result;
+  const warnings = [];
 
-  el.incompleteBanner.hidden = !result.incomplete;
-  el.incompleteBanner.textContent = result.incomplete
-    ? `Descarga incompleta: se recibieron ${formatBytes(samples.length)} de ` +
-      `${formatBytes(result.expected)}. Los archivos contienen solo los intervalos completos.` +
-      (freed ? "" : `\n${NO_REPLY_MESSAGE}`)
-    : "";
+  if (result.incomplete) {
+    warnings.push(`Descarga incompleta: se recibieron ${formatBytes(samples.length)} de ` +
+      `${formatBytes(result.expected)}. Los archivos contienen solo los intervalos completos.`);
+  }
+  if (!freed) {
+    warnings.push(result.incomplete ? NO_REPLY_MESSAGE : PORT_RELEASE_MESSAGE);
+  }
+  el.incompleteBanner.hidden = !warnings.length;
+  el.incompleteBanner.textContent = warnings.join("\n");
   el.saveStatus.textContent = "";
 }
 

@@ -73,6 +73,10 @@ async function download() {
       freed = await abortTransfer(link).catch(() => false);
     } else {
       freed = await link.close();
+      if (!freed) {
+        // Un segundo intento tras ESC/CR suele soltar el puerto si quedó a medias.
+        freed = await abortTransfer(link).catch(() => false);
+      }
     }
     dropLink(true);
     renderDone(result, freed);
