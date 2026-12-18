@@ -94,8 +94,9 @@ async function download() {
         recovered = null;
       }
     }
-    // Si el puerto ni llegó a abrirse, no hay transferencia que abortar.
-    const freed = state.opened ? await abortTransfer(link).catch(() => false) : true;
+    // También cubre una cancelación durante la apertura: si el transporte ya
+    // abrió el puerto, abortTransfer lo cierra aunque state.opened sea false.
+    const freed = await abortTransfer(link).catch(() => false);
     if (recovered) {
       state.result = recovered;
       appendLog(`Descarga completa recuperada de la caché (${recovered.samples.length} B).`);

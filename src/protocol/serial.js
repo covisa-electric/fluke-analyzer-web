@@ -23,6 +23,7 @@ class SerialTransport {
     this.waiters = new Set();
     this.error = null;
     this.closed = false;
+    this.opened = false;
   }
 
   async open() {
@@ -33,6 +34,7 @@ class SerialTransport {
       parity: "none",
       flowControl: "none",
     });
+    this.opened = true;
     if (!this.port.readable || !this.port.writable) {
       throw new Error("El puerto se abrió pero no expone lectura/escritura.");
     }
@@ -142,13 +144,23 @@ class SerialTransport {
   }
 
   async close() {
-    const attempt = async (action) => {
+    // Ningún paso puede bloquear el cierre: si cancelar la lectura o cerrar
+    // el writer se queda esperando, se abandona y se sueltan los locks.
+    const attempt = async (action, timeoutMs = 500) => {
+      let timer = null;
       try {
-        await action?.();
+        await Promise.race([
+          Promise.resolve().then(() => action?.()),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
+          }),
+        ]);
         return true;
       } catch {
-        // El recurso pudo cerrarse antes.
+        // El recurso pudo cerrarse antes o no responder.
         return false;
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     };
     const waitForReadLoop = () => {
@@ -164,24 +176,29 @@ class SerialTransport {
         Promise.resolve(pending).then(done, done);
       });
     };
-    await attempt(() => this.reader?.cancel());
+    await attempt(() => this.reader?.cancel(), 400);
     // Esperar a que termine el bucle de lectura evita soltar locks con una
     // lectura aún pendiente y que port.close() se rechace.
     await waitForReadLoop();
-    await attempt(() => this.writer?.close());
+    if (!(await attempt(() => this.writer?.close(), 400))) {
+      await attempt(() => this.writer?.abort?.(), 400);
+    }
     // Cada lock se suelta por separado: si uno falla, el otro no debe quedar
     // retenido o port.close() se rechaza y el puerto sigue ocupado.
-    await attempt(() => this.reader?.releaseLock());
-    await attempt(() => this.writer?.releaseLock());
+    await attempt(() => this.reader?.releaseLock(), 200);
+    await attempt(() => this.writer?.releaseLock(), 200);
     this.reader = null;
     this.writer = null;
     this.closed = true;
     this.notify();
     for (let i = 0; i < 3; i += 1) {
-      if (await attempt(() => this.port.close())) return true;
+      if (await attempt(() => this.port.close(), 600)) {
+        this.opened = false;
+        return true;
+      }
       await new Promise((resolve) => setTimeout(resolve, 80));
     }
-    return false;
+    return !this.opened;
   }
 }
 

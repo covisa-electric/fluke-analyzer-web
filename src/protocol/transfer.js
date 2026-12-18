@@ -13,6 +13,8 @@ import {
   crc16Xmodem,
 } from "./link.js";
 
+const IM_CR_BYTES = Uint8Array.of(0x49, 0x4d, CR);
+
 async function readBlock(link, maxScan = 1 << 18) {
   const window = [];
   let readCount = 0;
@@ -53,33 +55,11 @@ async function readBlock(link, maxScan = 1 << 18) {
 }
 
 // Aborta una transferencia en curso y libera el puerto. Un solo ESC: el
-// script original documenta que encadenarlos deja mudo al medidor.
-async function abortTransfer(link) {
-  const transport = link.transport;
-  const send = async (bytes) => {
-    try {
-      await transport.write(bytes);
-    } catch {
-      // El puerto pudo perderse antes de cancelar.
-    }
-  };
-
-  try {
-    await transport.resetInputBuffer?.();
-  } catch {
-    // Sin cola de entrada que limpiar.
-  }
-  await send(ESC_BYTES);
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  try {
-    await transport.resetInputBuffer?.();
-  } catch {
-    // Sin cola de entrada que limpiar.
-  }
-  await send(CR_BYTES);
-
-  let reply = new Uint8Array(0);
-  const end = Date.now() + 1000;
+// script original documenta que encadenarlos deja mudo al medidor. Tras el
+// ESC se espera la respuesta (1 = ocupado) y se sincroniza con CR hasta 0.
+async function readBurst(transport, timeoutMs) {
+  let all = new Uint8Array(0);
+  const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
     let chunk;
     try {
@@ -88,18 +68,67 @@ async function abortTransfer(link) {
       break;
     }
     if (!chunk.length) break;
-    reply = concatBytes([reply, chunk]);
-    if (reply[0] === ACK) break;
+    all = concatBytes([all, chunk]);
+  }
+  return all;
+}
+
+async function abortTransfer(link) {
+  const transport = link.transport;
+  if (!transport?.opened) return true;
+
+  const send = async (bytes) => {
+    try {
+      await transport.write(bytes);
+      return true;
+    } catch {
+      // El puerto pudo perderse antes de cancelar.
+      return false;
+    }
+  };
+  const reset = async () => {
+    try {
+      await transport.resetInputBuffer?.();
+    } catch {
+      // Sin cola de entrada que limpiar.
+    }
+  };
+
+  try {
+    await reset();
+    await send(ESC_BYTES);
+    let reply = await readBurst(transport, 400);
+    // El CR sí es seguro de repetir; nunca se encadena un segundo ESC.
+    // Solo cuenta como sincronización la respuesta exacta "0\r": un bloque
+    // también empieza por "0\r" y no debe confundirse con el prompt.
+    const isSyncReply = (bytes) =>
+      bytes.length === 2 && bytes[0] === ACK && bytes[1] === CR;
+    let synced = isSyncReply(reply);
+    for (let attempt = 0; !synced && attempt < 4; attempt += 1) {
+      await reset();
+      await send(CR_BYTES);
+      reply = await readBurst(transport, 500);
+      synced = isSyncReply(reply);
+      if (!synced) await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+
+    // Con el enlace sincronizado se cierra la sesión como en una descarga normal.
+    if (synced) {
+      await send(IM_CR_BYTES);
+      await readBurst(transport, 300);
+    }
+  } catch {
+    // La resincronización no debe impedir que se cierre el puerto.
   }
 
-  // Solo tras el ESC + CR se bajan señales y se cierran reader/writer/puerto.
+  // El resultado refleja el cierre real del transporte, no la respuesta ACK.
   let closed = false;
   try {
     closed = (await link.close()) !== false;
   } catch {
     // El cierre no debe ocultar el resultado.
   }
-  return reply[0] === ACK && closed;
+  return closed;
 }
 
 export { readBlock, abortTransfer };
