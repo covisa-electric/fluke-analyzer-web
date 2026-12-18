@@ -82,8 +82,8 @@ async function init() {
     el.supportBanner.textContent = isIos
       ? "En iPhone y iPad los navegadores no permiten acceder al puerto USB serie. " +
         "Usa Chrome en Android con un adaptador OTG o Chrome o Edge en una computadora."
-      : "Este navegador no soporta WebUSB ni Web Serial. En Android usa Chrome actualizado; " +
-        `en computadora, Chrome o Edge. ${hint}`;
+      : "Este navegador no soporta el acceso USB serie. En Android usa Chrome actualizado " +
+        `con un adaptador OTG; en computadora, Chrome o Edge. ${hint}`;
   }
   await loadPorts();
   setUi("idle");

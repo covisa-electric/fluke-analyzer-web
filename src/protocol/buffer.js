@@ -11,6 +11,7 @@ class BufferedTransport {
     this.waiters = new Set();
     this.error = null;
     this.closed = false;
+    this.opened = false;
   }
 
   push(chunk) {

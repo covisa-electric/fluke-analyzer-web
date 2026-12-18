@@ -93,6 +93,7 @@ class UsbFtdiTransport extends BufferedTransport {
     this.portIndex = 1;
     this.multiPort = false;
     this.highSpeed = isHighSpeedDevice(device);
+    this.readLoopPromise = null;
   }
 
   async controlOut(request, value, index) {
@@ -133,6 +134,7 @@ class UsbFtdiTransport extends BufferedTransport {
 
   async open({ baudRate = BAUD_RATE } = {}) {
     await this.device.open();
+    this.opened = true;
     try {
       if (!this.device.configuration) {
         const value = this.device.configurations?.find((config) => config.interfaces.length)
@@ -171,9 +173,10 @@ class UsbFtdiTransport extends BufferedTransport {
       await this.controlOut(SIO_SET_LATENCY_TIMER, LATENCY_TIMER_MS, this.portIndex);
     } catch (error) {
       await this.device.close().catch(() => {});
+      this.opened = Boolean(this.device.opened);
       throw error;
     }
-    this.readLoop();
+    this.readLoopPromise = this.readLoop();
   }
 
   async readLoop() {
@@ -229,23 +232,65 @@ class UsbFtdiTransport extends BufferedTransport {
   }
 
   async close() {
+    // Ningún paso puede bloquear el cierre: si el dispositivo no responde a
+    // una petición, se abandona y se reintenta cerrar la interfaz.
+    const attempt = async (action, timeoutMs = 500) => {
+      let timer = null;
+      try {
+        await Promise.race([
+          Promise.resolve().then(() => action?.()),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
+          }),
+        ]);
+        return true;
+      } catch {
+        // El recurso pudo liberarse ya o el dispositivo desconectarse.
+        return false;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+    const waitForReadLoop = () => {
+      const pending = this.readLoopPromise;
+      if (!pending) return Promise.resolve();
+      return new Promise((resolve) => {
+        let timer = null;
+        const done = () => {
+          if (timer) clearTimeout(timer);
+          resolve();
+        };
+        timer = setTimeout(done, 250);
+        Promise.resolve(pending).then(done, done);
+      });
+    };
     this.closed = true;
     this.notify();
     const device = this.device;
-    if (!device?.opened) return true;
-    try {
-      await device.releaseInterface(this.interfaceNumber);
-    } catch {
-      // La interfaz pudo liberarse ya o el dispositivo desconectarse.
+    if (!device?.opened) {
+      this.opened = false;
+      return true;
     }
-    let released = true;
-    try {
-      if (device.opened) await device.close();
-    } catch {
-      released = !device.opened;
+    // Cerrar el dispositivo aborta el transferIn pendiente del bucle de lectura.
+    await attempt(() => device.close(), 600);
+    await waitForReadLoop();
+    for (let i = 0; i < 3; i += 1) {
+      await attempt(() => device.releaseInterface(this.interfaceNumber), 400);
+      if (!device.opened) {
+        this.opened = false;
+        this.notify();
+        return true;
+      }
+      if (await attempt(() => device.close(), 600) && !device.opened) {
+        this.opened = false;
+        this.notify();
+        return true;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 80));
     }
+    this.opened = Boolean(device.opened);
     this.notify();
-    return released;
+    return !device.opened;
   }
 }
 

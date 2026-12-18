@@ -1,5 +1,5 @@
 // Detección del transporte disponible y creación de transportes para los
-// puertos seleccionados. En Android se prefiere WebUSB (Chrome no expone
+// puertos seleccionados. En Android se usa solo WebUSB (Chrome no expone
 // Web Serial para adaptadores FTDI); en escritorio se mantiene Web Serial.
 
 import { requestSerialPort, SerialTransport } from "./serial.js";
@@ -13,7 +13,7 @@ function detectTransportMode(nav = typeof navigator !== "undefined" ? navigator 
   if (!nav) return null;
   const usb = Boolean(nav.usb);
   const serial = Boolean(nav.serial);
-  if (isAndroid(nav)) return usb ? "usb" : serial ? "serial" : null;
+  if (isAndroid(nav)) return usb ? "usb" : null;
   return serial ? "serial" : usb ? "usb" : null;
 }
 

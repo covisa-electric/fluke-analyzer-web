@@ -1,5 +1,5 @@
-// Descubrimiento y selección de puertos serie autorizados (Web Serial o
-// WebUSB FTDI según el dispositivo).
+// Descubrimiento y selección de puertos serie autorizados (WebUSB en Android
+// y Web Serial en escritorio).
 
 import { listPorts, requestPort } from "../protocol/ports.js";
 import { el, state, transportMode } from "./state.js";
