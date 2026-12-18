@@ -94,6 +94,7 @@ class UsbFtdiTransport extends BufferedTransport {
     this.multiPort = false;
     this.highSpeed = isHighSpeedDevice(device);
     this.readLoopPromise = null;
+    this.deviceClosePromise = null;
   }
 
   async controlOut(request, value, index) {
@@ -272,7 +273,31 @@ class UsbFtdiTransport extends BufferedTransport {
       return true;
     }
     // Cerrar el dispositivo aborta el transferIn pendiente del bucle de lectura.
-    await attempt(() => device.close(), 800);
+    // No se repite device.close() mientras el anterior siga pendiente.
+    const settle = async (promise, timeoutMs) => {
+      let timer = null;
+      try {
+        return await Promise.race([
+          Promise.resolve(promise).then(() => "ok", () => "error"),
+          new Promise((resolve) => {
+            timer = setTimeout(() => resolve("timeout"), timeoutMs);
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+    const closeDevice = () => {
+      if (!this.deviceClosePromise) {
+        this.deviceClosePromise = Promise.resolve().then(() => device.close());
+        this.deviceClosePromise.then(() => {
+          this.opened = Boolean(device.opened);
+          this.notify();
+        }, () => {});
+      }
+      return this.deviceClosePromise;
+    };
+    await settle(closeDevice(), 1000);
     await waitForReadLoop();
     for (let i = 0; i < 3; i += 1) {
       await attempt(() => device.releaseInterface(this.interfaceNumber), 400);
@@ -281,7 +306,9 @@ class UsbFtdiTransport extends BufferedTransport {
         this.notify();
         return true;
       }
-      if (await attempt(() => device.close(), 800) && !device.opened) {
+      const outcome = await settle(closeDevice(), 1000);
+      if (outcome === "error") this.deviceClosePromise = null;
+      if (!device.opened) {
         this.opened = false;
         this.notify();
         return true;

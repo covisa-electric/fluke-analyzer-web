@@ -19,6 +19,7 @@ class SerialTransport extends BufferedTransport {
     this.reader = null;
     this.writer = null;
     this.readLoopPromise = null;
+    this.portClosePromise = null;
   }
 
   async open() {
@@ -109,20 +110,49 @@ class SerialTransport extends BufferedTransport {
       await attempt(() => this.reader?.releaseLock(), 200);
       await attempt(() => this.writer?.releaseLock(), 200);
     };
+    const settle = async (promise, timeoutMs) => {
+      let timer = null;
+      try {
+        return await Promise.race([
+          Promise.resolve(promise).then(() => "ok", () => "error"),
+          new Promise((resolve) => {
+            timer = setTimeout(() => resolve("timeout"), timeoutMs);
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
     await releaseStreams();
     this.closed = true;
     this.notify();
     for (let i = 0; i < 3; i += 1) {
-      if (await attempt(() => this.port.close(), 600)) {
+      // No se lanza otro port.close() mientras el anterior siga pendiente:
+      // en Web Serial una segunda llamada puede rechazarse y dejar el puerto
+      // atado aunque el primer cierre termine bien.
+      if (!this.portClosePromise) {
+        this.portClosePromise = Promise.resolve().then(() => this.port.close());
+        this.portClosePromise.then(() => {
+          this.opened = false;
+          this.reader = null;
+          this.writer = null;
+          this.notify();
+        }, () => {});
+      }
+      const outcome = await settle(this.portClosePromise, 1000);
+      if (outcome === "ok") {
         this.opened = false;
         this.reader = null;
         this.writer = null;
         return true;
       }
-      // Si el puerto seguía retenido por un lock, reintentar soltarlo antes
-      // de volver a cerrar. Se conservan reader/writer para poder reintentar.
-      await releaseStreams();
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      if (outcome === "error") {
+        this.portClosePromise = null;
+        // Si el puerto seguía retenido por un lock, reintentar soltarlo antes
+        // de volver a cerrar. Se conservan reader/writer para poder reintentar.
+        await releaseStreams();
+        await new Promise((resolve) => setTimeout(resolve, 80));
+      }
     }
     return !this.opened;
   }
