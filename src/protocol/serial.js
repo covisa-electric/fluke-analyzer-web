@@ -96,26 +96,32 @@ class SerialTransport extends BufferedTransport {
         Promise.resolve(pending).then(done, done);
       });
     };
-    await attempt(() => this.reader?.cancel(), 400);
-    // Esperar a que termine el bucle de lectura evita soltar locks con una
-    // lectura aún pendiente y que port.close() se rechace.
-    await waitForReadLoop();
-    if (!(await attempt(() => this.writer?.close(), 400))) {
-      await attempt(() => this.writer?.abort?.(), 400);
-    }
-    // Cada lock se suelta por separado: si uno falla, el otro no debe quedar
-    // retenido o port.close() se rechaza y el puerto sigue ocupado.
-    await attempt(() => this.reader?.releaseLock(), 200);
-    await attempt(() => this.writer?.releaseLock(), 200);
-    this.reader = null;
-    this.writer = null;
+    const releaseStreams = async () => {
+      await attempt(() => this.reader?.cancel(), 600);
+      // Esperar a que termine el bucle de lectura evita soltar locks con una
+      // lectura aún pendiente y que port.close() se rechace.
+      await waitForReadLoop();
+      if (!(await attempt(() => this.writer?.close(), 400))) {
+        await attempt(() => this.writer?.abort?.(), 400);
+      }
+      // Cada lock se suelta por separado: si uno falla, el otro no debe quedar
+      // retenido o port.close() se rechaza y el puerto sigue ocupado.
+      await attempt(() => this.reader?.releaseLock(), 200);
+      await attempt(() => this.writer?.releaseLock(), 200);
+    };
+    await releaseStreams();
     this.closed = true;
     this.notify();
     for (let i = 0; i < 3; i += 1) {
       if (await attempt(() => this.port.close(), 600)) {
         this.opened = false;
+        this.reader = null;
+        this.writer = null;
         return true;
       }
+      // Si el puerto seguía retenido por un lock, reintentar soltarlo antes
+      // de volver a cerrar. Se conservan reader/writer para poder reintentar.
+      await releaseStreams();
       await new Promise((resolve) => setTimeout(resolve, 80));
     }
     return !this.opened;

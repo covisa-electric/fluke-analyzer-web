@@ -77,18 +77,29 @@ async function abortTransfer(link) {
   const transport = link.transport;
   if (!transport?.opened) return true;
 
+  const timeout = (action, timeoutMs) => {
+    let timer = null;
+    return Promise.race([
+      Promise.resolve().then(() => action?.()),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
+      }),
+    ]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
+  };
   const send = async (bytes) => {
     try {
-      await transport.write(bytes);
+      await timeout(() => transport.write(bytes), 400);
       return true;
     } catch {
-      // El puerto pudo perderse antes de cancelar.
+      // El puerto pudo perderse antes de cancelar o no aceptar escritura.
       return false;
     }
   };
   const reset = async () => {
     try {
-      await transport.resetInputBuffer?.();
+      await timeout(() => transport.resetInputBuffer?.(), 200);
     } catch {
       // Sin cola de entrada que limpiar.
     }

@@ -272,7 +272,7 @@ class UsbFtdiTransport extends BufferedTransport {
       return true;
     }
     // Cerrar el dispositivo aborta el transferIn pendiente del bucle de lectura.
-    await attempt(() => device.close(), 600);
+    await attempt(() => device.close(), 800);
     await waitForReadLoop();
     for (let i = 0; i < 3; i += 1) {
       await attempt(() => device.releaseInterface(this.interfaceNumber), 400);
@@ -281,7 +281,7 @@ class UsbFtdiTransport extends BufferedTransport {
         this.notify();
         return true;
       }
-      if (await attempt(() => device.close(), 600) && !device.opened) {
+      if (await attempt(() => device.close(), 800) && !device.opened) {
         this.opened = false;
         this.notify();
         return true;

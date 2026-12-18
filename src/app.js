@@ -49,12 +49,18 @@ window.addEventListener("beforeunload", (event) => {
   }
 });
 
-// Mejor esfuerzo al cerrar la pestaña: un ESC directo al writer, sin await.
+// Mejor esfuerzo al recargar o cerrar la pestaña: manda un ESC directo al
+// writer y cierra el transporte para no dejar el puerto atado tras recargar.
 window.addEventListener("pagehide", () => {
   void closeScreenLink();
   if (state.ui === "downloading" && state.transport) {
     try {
       void state.transport.write(Uint8Array.of(0x1b)).catch(() => {});
+    } catch {
+      // El navegador puede haber cerrado ya el puerto.
+    }
+    try {
+      void state.transport.close().catch(() => {});
     } catch {
       // El navegador puede haber cerrado ya el puerto.
     }

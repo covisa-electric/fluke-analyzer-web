@@ -54,8 +54,18 @@ class FlukeLink {
   }
 
   async close() {
+    // Bajar DTR/RTS es solo cortesía: si el puerto no responde, se corta la
+    // espera para no impedir que se cierre el transporte.
     try {
-      await this.setSignals(false, false);
+      let timer = null;
+      await Promise.race([
+        this.setSignals(false, false),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timeout")), 250);
+        }),
+      ]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
       await sleep(50);
     } catch {
       // El cierre no debe fallar por los signals.

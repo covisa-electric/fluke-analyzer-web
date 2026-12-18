@@ -11,7 +11,10 @@ import { appendLog, refreshButtons } from "./render.js";
 async function closeScreenLink() {
   const link = state.screenLink;
   state.screenLink = null;
-  if (link) await link.close();
+  if (!link) return;
+  const released = await link.close().catch(() => false);
+  // Si el cierre normal no liberó el puerto, abortTransfer insiste con ESC/CR.
+  if (!released) await abortTransfer(link).catch(() => false);
 }
 
 function screenFileName(capture) {
